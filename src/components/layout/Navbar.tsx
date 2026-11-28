@@ -24,25 +24,27 @@ export function Navbar({ onOpenNewModule }: NavbarProps) {
 
   return (
     <header className="sticky top-0 z-30 bg-surface border-b border-default">
-      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+      <div className="max-w-[1120px] mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Link
             to="/"
-            className="flex items-center gap-2.5 text-primary hover:opacity-85 transition-opacity"
+            className="flex items-center gap-2 sm:gap-2.5 text-primary hover:opacity-85 transition-opacity min-w-0"
           >
             <div className="w-8 h-8 rounded-md bg-primary text-surface flex items-center justify-center shrink-0">
               <Layers className="w-4 h-4" />
             </div>
-            <div className="flex items-baseline gap-2 truncate">
-              <span className="text-[16px] font-bold tracking-tight">LKS Deconstruct</span>
-              <span className="hidden sm:inline-block font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-muted text-secondary border border-default">
+            <div className="flex items-baseline gap-2 min-w-0">
+              <span className="text-[14px] sm:text-[16px] font-bold tracking-tight whitespace-nowrap">
+                LKS Deconstruct
+              </span>
+              <span className="hidden md:inline-block font-mono text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-muted text-secondary border border-default shrink-0">
                 MVP v1.0
               </span>
             </div>
           </Link>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <div
             className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[12px] font-medium ${
               isOnline
@@ -73,10 +75,12 @@ export function Navbar({ onOpenNewModule }: NavbarProps) {
             <button
               type="button"
               onClick={onOpenNewModule}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-primary text-surface text-[13px] font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
+              aria-label="Tambah Modul Baru"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-md bg-primary text-surface text-[12px] sm:text-[13px] font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 whitespace-nowrap shrink-0 transition-colors"
             >
-              <Plus className="w-4 h-4" />
-              <span>Modul Baru</span>
+              <Plus className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">Modul Baru</span>
+              <span className="sm:hidden">Baru</span>
             </button>
           )}
 
@@ -84,15 +88,15 @@ export function Navbar({ onOpenNewModule }: NavbarProps) {
 
           <div className="h-6 w-px bg-default hidden sm:block" />
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2 sm:gap-2.5">
             {user?.photoURL ? (
               <img
                 src={user.photoURL}
                 alt={displayName}
-                className="w-8 h-8 rounded-md border border-default object-cover"
+                className="hidden sm:block w-8 h-8 rounded-md border border-default object-cover"
               />
             ) : (
-              <div className="w-8 h-8 rounded-md bg-muted border border-default flex items-center justify-center font-mono text-[12px] font-semibold text-primary">
+              <div className="hidden sm:flex w-8 h-8 rounded-md bg-muted border border-default items-center justify-center font-mono text-[12px] font-semibold text-primary">
                 {initials || 'LK'}
               </div>
             )}
@@ -108,7 +112,7 @@ export function Navbar({ onOpenNewModule }: NavbarProps) {
             <button
               type="button"
               onClick={() => void logout()}
-              className="p-2 rounded-md border border-default text-secondary hover:text-primary hover:border-zinc-400 bg-surface transition-colors"
+              className="p-2 rounded-md border border-default text-secondary hover:text-primary hover:border-zinc-400 bg-surface transition-colors shrink-0"
               title="Keluar dari akun"
               aria-label="Keluar"
             >

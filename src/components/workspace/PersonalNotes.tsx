@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, Loader2, NotebookPen } from 'lucide-react';
+import { MAX_PERSONAL_NOTES_CHARS } from '../../config/ai';
 import { useDebouncedSave } from '../../hooks/useDebouncedSave';
 
 interface PersonalNotesProps {
@@ -25,10 +26,10 @@ export function PersonalNotes({ lessonId, initialNotes, onSave }: PersonalNotesP
   return (
     <section className="bg-surface border border-default rounded-xl p-5 space-y-3">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <label htmlFor="personal-notes-textarea" className="flex items-center gap-2">
           <NotebookPen className="w-4 h-4 text-secondary" />
-          <h3 className="text-[16px] font-semibold text-primary">Catatan Pribadi</h3>
-        </div>
+          <span className="text-[16px] font-semibold text-primary">Catatan Pribadi</span>
+        </label>
 
         <div className="font-mono text-[12px]" aria-live="polite">
           {status === 'saving' && (
@@ -53,7 +54,10 @@ export function PersonalNotes({ lessonId, initialNotes, onSave }: PersonalNotesP
       </div>
 
       <textarea
+        id="personal-notes-textarea"
+        name="personalNotes"
         rows={4}
+        maxLength={MAX_PERSONAL_NOTES_CHARS}
         value={notes}
         onChange={(e) => handleChange(e.target.value)}
         onBlur={() => void flushNow()}

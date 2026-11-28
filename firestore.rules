@@ -1,8 +1,94 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.stats is map
+        && request.resource.data.stats.totalModules is int
+        && request.resource.data.stats.totalModules >= 0
+        && request.resource.data.stats.completedLessons is int
+        && request.resource.data.stats.completedLessons >= 0;
+      allow delete: if false;
+
+      match /modules/{moduleId} {
+        allow read, delete: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && request.resource.data.title is string
+          && request.resource.data.title.size() >= 3
+          && request.resource.data.title.size() <= 300
+          && request.resource.data.rawSummary is string
+          && request.resource.data.rawSummary.size() <= 5000
+          && request.resource.data.sourceType in ['text', 'pdf', 'image']
+          && request.resource.data.difficulty in ['Beginner', 'Intermediate', 'Advanced']
+          && request.resource.data.totalLessons is int
+          && request.resource.data.totalLessons >= 5
+          && request.resource.data.totalLessons <= 10
+          && request.resource.data.completedLessons == 0
+          && request.resource.data.status == 'not_started'
+          && request.resource.data.finalChecklist is list;
+
+        allow update: if isOwner(userId)
+          && request.resource.data.totalLessons == resource.data.totalLessons
+          && request.resource.data.completedLessons is int
+          && request.resource.data.completedLessons >= 0
+          && request.resource.data.completedLessons <= resource.data.totalLessons
+          && request.resource.data.status in ['not_started', 'in_progress', 'mastered']
+          && request.resource.data.finalChecklist is list;
+
+        match /lessons/{lessonId} {
+          allow read, delete: if isOwner(userId);
+          allow create: if isOwner(userId)
+            && request.resource.data.order is int
+            && request.resource.data.order >= 1
+            && request.resource.data.order <= 10
+            && request.resource.data.category in ['HTML', 'CSS', 'JS', 'Integration']
+            && request.resource.data.competencyWeight in ['fundamental', 'important', 'standard']
+            && request.resource.data.passingScore in [75, 80, 85]
+            && request.resource.data.status in ['locked', 'active']
+            && request.resource.data.acceptanceCriteria is list
+            && request.resource.data.userNotes is string
+            && request.resource.data.userNotes.size() <= 20000;
+
+          allow update: if isOwner(userId)
+            && request.resource.data.order == resource.data.order
+            && request.resource.data.category == resource.data.category
+            && (!('passingScore' in resource.data) || request.resource.data.passingScore == resource.data.passingScore)
+            && (!('competencyWeight' in resource.data) || request.resource.data.competencyWeight == resource.data.competencyWeight)
+            && request.resource.data.status in ['locked', 'active', 'completed']
+            && request.resource.data.acceptanceCriteria is list
+            && request.resource.data.userNotes is string
+            && request.resource.data.userNotes.size() <= 20000
+            && request.resource.data.savedHints is list
+            && request.resource.data.savedHints.size() <= 5
+            && (
+              request.resource.data.status != 'completed'
+              || resource.data.status == 'completed'
+              || !('passingScore' in resource.data)
+              || request.resource.data.passedSubmission == true
+            );
+
+          match /submissions/{submissionId} {
+            allow read, delete: if isOwner(userId);
+            allow create: if isOwner(userId)
+              && request.resource.data.score is int
+              && request.resource.data.score >= 0
+              && request.resource.data.score <= 100
+              && request.resource.data.kkm in [75, 80, 85]
+              && request.resource.data.passed == (request.resource.data.score >= request.resource.data.kkm)
+              && request.resource.data.summary is string
+              && request.resource.data.summary.size() <= 4000
+              && request.resource.data.files is list
+              && request.resource.data.files.size() >= 1
+              && request.resource.data.files.size() <= 15;
+            allow update: if false;
+          }
+        }
+      }
     }
   }
 }

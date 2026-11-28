@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { MAX_REVIEW_CODE_CHARS, MAX_SOCRATIC_QUESTION_CHARS } from '../../config/ai';
 import { generateSocraticHint, reviewUserCode } from '../../services/aiService';
 import { saveLessonHint } from '../../services/lessonService';
 import type { CodeReviewResult, HintLevel, LessonDoc } from '../../types/domain';
@@ -191,6 +192,7 @@ export function SocraticDrawer({
                   <textarea
                     id="socratic-question"
                     rows={2}
+                    maxLength={MAX_SOCRATIC_QUESTION_CHARS}
                     value={userQuestion}
                     onChange={(e) => setUserQuestion(e.target.value)}
                     placeholder="Contoh: Kenapa event klik tombol di dalam list dinamis tidak jalan?"
@@ -270,6 +272,7 @@ export function SocraticDrawer({
                   <textarea
                     id="code-review-input"
                     rows={9}
+                    maxLength={MAX_REVIEW_CODE_CHARS}
                     value={codeSnippet}
                     onChange={(e) => setCodeSnippet(e.target.value)}
                     placeholder="// Tempel kode dari VS Code Anda di sini untuk dicek logikanya..."

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSandboxSrcDoc, escapeClosingScriptTag } from '../utils/sandboxBuilder';
 
 describe('sandboxBuilder', () => {
-  it('menggabungkan HTML, CSS, dan JS beserta console bridge', () => {
+  it('menggabungkan HTML, CSS, dan JS beserta console bridge dan CSP ketat', () => {
     const html = buildSandboxSrcDoc({
       html: '<div id="app">Halo</div>',
       css: '#app { color: red; }',
@@ -13,6 +13,8 @@ describe('sandboxBuilder', () => {
     expect(html).toContain('<style>#app { color: red; }</style>');
     expect(html).toContain('console.log("ok");');
     expect(html).toContain("source: 'lks-sandbox'");
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toContain("default-src 'none'");
   });
 
   it('meng-escape tag </script> di dalam JS agar tidak mematahkan srcDoc', () => {

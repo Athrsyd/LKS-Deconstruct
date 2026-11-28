@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   MAX_INGESTION_FILE_MB,
+  MAX_INGESTION_TEXT_CHARS,
   TARGET_FOCUS_LABELS,
 } from '../../config/ai';
 import { deconstructModuleWithAI } from '../../services/aiService';
@@ -45,11 +46,13 @@ export function ModuleIngestionModal({
   const [targetFocus, setTargetFocus] = useState<TargetFocusOption>('fundamental_lengkap');
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
 
   if (!isOpen) return null;
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setError(null);
+    setCanRetry(false);
     const file = event.target.files?.[0];
     if (!file) return;
 
@@ -66,6 +69,7 @@ export function ModuleIngestionModal({
 
   async function processModule() {
     setError(null);
+    setCanRetry(false);
 
     if (activeTab === 'text') {
       if (rawText.trim().length < 30) {
@@ -116,6 +120,7 @@ export function ModuleIngestionModal({
       onCreated(moduleId);
     } catch (err) {
       setError((err as Error)?.message || 'Gagal memproses modul soal LKS.');
+      setCanRetry(true);
     } finally {
       setIsProcessing(false);
     }
@@ -128,13 +133,13 @@ export function ModuleIngestionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-zinc-900/40 flex items-center justify-center p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 bg-zinc-900/40 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="ingestion-modal-title"
     >
-      <div className="bg-surface border border-default rounded-xl w-full max-w-[680px] overflow-hidden my-auto">
-        <div className="px-6 py-4 border-b border-default flex items-center justify-between gap-4">
+      <div className="bg-surface border border-default rounded-xl w-full max-w-[680px] max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden">
+        <div className="px-6 py-4 border-b border-default flex items-center justify-between gap-4 shrink-0">
           <div>
             <h2 id="ingestion-modal-title" className="text-[18px] font-semibold text-primary">
               Tambah Modul Soal LKS
@@ -154,7 +159,7 @@ export function ModuleIngestionModal({
           </button>
         </div>
 
-        <div className="p-6">
+        <div className="p-6 overflow-y-auto flex-1">
           {isProcessing ? (
             <AiProcessingSkeleton />
           ) : (
@@ -200,6 +205,7 @@ export function ModuleIngestionModal({
                   <textarea
                     id="lks-raw-text"
                     rows={8}
+                    maxLength={MAX_INGESTION_TEXT_CHARS}
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
                     placeholder="Tempelkan spesifikasi proyek LKS Client-Side di sini (misal: fitur yang diminta, struktur tampilan, interaksi Canvas/DOM, penyimpanan localStorage)..."
@@ -207,7 +213,9 @@ export function ModuleIngestionModal({
                   />
                   <div className="flex justify-between text-[12px] text-secondary font-mono">
                     <span>Minimal 30 karakter</span>
-                    <span>{rawText.trim().length} karakter</span>
+                    <span>
+                      {rawText.trim().length}/{MAX_INGESTION_TEXT_CHARS.toLocaleString('id-ID')} karakter
+                    </span>
                   </div>
                 </div>
               ) : (
@@ -216,8 +224,10 @@ export function ModuleIngestionModal({
                     <label className="block text-[13px] font-medium text-primary">
                       Unggah Dokumen Soal (PDF) atau Mockup UI (PNG/JPG/WebP)
                     </label>
-                    <label className="block border border-dashed border-zinc-300 hover:border-zinc-400 rounded-xl p-6 text-center bg-canvas cursor-pointer transition-colors">
+                    <label htmlFor="ingestion-file-input" className="block border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 rounded-xl p-6 text-center bg-canvas cursor-pointer transition-colors">
                       <input
+                        id="ingestion-file-input"
+                        name="ingestionFile"
                         type="file"
                         accept=".pdf,application/pdf,image/png,image/jpeg,image/webp"
                         onChange={handleFileChange}
@@ -306,20 +316,22 @@ export function ModuleIngestionModal({
               {error && (
                 <div
                   role="alert"
-                  className="p-3.5 rounded-md border border-red-200 bg-red-50 text-state-danger text-[13px] space-y-2"
+                  className="p-3.5 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-state-danger text-[13px] space-y-2"
                 >
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span className="whitespace-pre-line">{error}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void processModule()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-300 bg-surface text-[12px] font-semibold text-state-danger hover:bg-red-100 transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Coba Lagi</span>
-                  </button>
+                  {canRetry && (
+                    <button
+                      type="button"
+                      onClick={() => void processModule()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-red-300 dark:border-red-800 bg-surface text-[12px] font-semibold text-state-danger hover:bg-red-100 dark:hover:bg-red-950/70 transition-colors"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Coba Lagi</span>
+                    </button>
+                  )}
                 </div>
               )}
 

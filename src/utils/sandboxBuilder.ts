@@ -40,29 +40,34 @@ export function buildSandboxSrcDoc(code: SandboxCode): string {
 
   const consoleBridge = `
 (function() {
+  var sentCount = 0;
+  var MAX_LOGS = 50;
   function serialize(val) {
-    if (typeof val === 'string') return val;
-    if (val instanceof Error) return val.name + ': ' + val.message;
-    try { return JSON.stringify(val); } catch (e) { return String(val); }
+    var out;
+    if (typeof val === 'string') out = val;
+    else if (val instanceof Error) out = val.name + ': ' + val.message;
+    else {
+      try { out = JSON.stringify(val); } catch (e) { out = String(val); }
+    }
+    return out.length > 500 ? out.slice(0, 500) + '...' : out;
+  }
+  function emit(level, message) {
+    if (sentCount >= MAX_LOGS) return;
+    sentCount += 1;
+    try {
+      window.parent.postMessage({ source: 'lks-sandbox', level: level, message: message }, '*');
+    } catch (e) {}
   }
   ['log', 'warn', 'error'].forEach(function(level) {
     var orig = console[level];
     console[level] = function() {
       var args = Array.prototype.slice.call(arguments).map(serialize);
-      try {
-        window.parent.postMessage({ source: 'lks-sandbox', level: level, message: args.join(' ') }, '*');
-      } catch (e) {}
+      emit(level, args.join(' '));
       if (orig) orig.apply(console, arguments);
     };
   });
   window.addEventListener('error', function(event) {
-    try {
-      window.parent.postMessage({
-        source: 'lks-sandbox',
-        level: 'error',
-        message: event.message + (event.lineno ? ' (baris ' + event.lineno + ')' : '')
-      }, '*');
-    } catch (e) {}
+    emit('error', event.message + (event.lineno ? ' (baris ' + event.lineno + ')' : ''));
   });
 })();`;
 
@@ -71,6 +76,7 @@ export function buildSandboxSrcDoc(code: SandboxCode): string {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" />
     <style>${safeCss}</style>
     <script>${consoleBridge}<\/script>
   </head>

@@ -179,8 +179,10 @@ export function SubmissionGrader({
       </div>
 
       <div className="space-y-3">
-        <label className="block border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-500 rounded-xl p-4 text-center bg-canvas cursor-pointer transition-colors">
+        <label htmlFor="submission-code-files" className="block border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 dark:hover:border-zinc-500 rounded-xl p-4 text-center bg-canvas cursor-pointer transition-colors">
           <input
+            id="submission-code-files"
+            name="submissionFiles"
             type="file"
             multiple
             accept=".html,.htm,.css,.js,.mjs"

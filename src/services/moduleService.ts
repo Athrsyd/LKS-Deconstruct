@@ -1,10 +1,12 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   increment,
   serverTimestamp,
   writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { COMPETENCY_KKM_MAP } from '../config/ai';
@@ -100,27 +102,69 @@ export async function deleteModuleWithLessons(params: {
   const lessonsCol = collection(db, 'users', userId, 'modules', moduleId, 'lessons');
   const lessonDocs = await getDocs(lessonsCol);
 
-  const batch = writeBatch(db);
-  lessonDocs.forEach((lessonSnap) => {
-    batch.delete(lessonSnap.ref);
-  });
-
-  const moduleRef = doc(db, 'users', userId, 'modules', moduleId);
-  batch.delete(moduleRef);
-
-  const userRef = doc(db, 'users', userId);
-  batch.set(
-    userRef,
-    {
-      stats: {
-        totalModules: increment(-1),
-        ...(completedLessonsCount > 0 ? { completedLessons: increment(-completedLessonsCount) } : {}),
-      },
-    },
-    { merge: true },
+  const submissionSnapshots = await Promise.all(
+    lessonDocs.docs.map((lessonSnap) =>
+      getDocs(
+        collection(
+          db,
+          'users',
+          userId,
+          'modules',
+          moduleId,
+          'lessons',
+          lessonSnap.id,
+          'submissions',
+        ),
+      ),
+    ),
   );
 
-  await batch.commit();
+  const refsToDelete: DocumentReference[] = [];
+  submissionSnapshots.forEach((subSnap) => {
+    subSnap.forEach((docSnap) => refsToDelete.push(docSnap.ref));
+  });
+  lessonDocs.forEach((lessonSnap) => refsToDelete.push(lessonSnap.ref));
+  refsToDelete.push(doc(db, 'users', userId, 'modules', moduleId));
+
+  const MAX_BATCH_OPS = 450;
+  for (let i = 0; i < refsToDelete.length; i += MAX_BATCH_OPS) {
+    const chunk = refsToDelete.slice(i, i + MAX_BATCH_OPS);
+    const batch = writeBatch(db);
+    chunk.forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+
+  const userRef = doc(db, 'users', userId);
+  const userSnap = await getDoc(userRef);
+  if (userSnap.exists()) {
+    const stats = (userSnap.data()?.stats as { totalModules?: number; completedLessons?: number }) || {};
+    const nextTotalModules = Math.max(0, (stats.totalModules ?? 1) - 1);
+    const nextCompletedLessons = Math.max(0, (stats.completedLessons ?? 0) - completedLessonsCount);
+
+    const statsBatch = writeBatch(db);
+    statsBatch.set(
+      userRef,
+      {
+        stats: {
+          totalModules: nextTotalModules,
+          completedLessons: nextCompletedLessons,
+        },
+      },
+      { merge: true },
+    );
+    await statsBatch.commit();
+  }
+
+  if (typeof window !== 'undefined') {
+    try {
+      const prefix = `lks-sandbox:${userId}:${moduleId}:`;
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith(prefix))
+        .forEach((key) => localStorage.removeItem(key));
+    } catch {
+      // Abaikan jika localStorage diblokir
+    }
+  }
 }
 
 export async function updateFinalChecklist(params: {

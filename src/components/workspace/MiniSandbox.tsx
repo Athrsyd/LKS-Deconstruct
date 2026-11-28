@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Play, RotateCcw, Send, Terminal, Trash2 } from 'lucide-react';
 import {
   buildSandboxSrcDoc,
@@ -30,6 +30,7 @@ function loadSandboxDraft(storageKey: string): SandboxCode {
 }
 
 export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps) {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [activeTab, setActiveTab] = useState<CodeTab>('html');
   const [code, setCode] = useState<SandboxCode>(() => loadSandboxDraft(storageKey));
   const [autoRun, setAutoRun] = useState(true);
@@ -64,6 +65,9 @@ export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps
 
   useEffect(() => {
     function handleMessage(event: MessageEvent) {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) {
+        return;
+      }
       const data = event.data as { source?: string; level?: string; message?: string } | null;
       if (!data || data.source !== 'lks-sandbox' || typeof data.message !== 'string') {
         return;
@@ -71,7 +75,7 @@ export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps
       const level =
         data.level === 'warn' || data.level === 'error' ? data.level : ('log' as const);
       setLogs((prev) => [
-        ...prev.slice(-29),
+        ...prev.slice(-49),
         { id: `${Date.now()}-${Math.random()}`, level, message: data.message! },
       ]);
     }
@@ -119,8 +123,10 @@ export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-[12px] text-secondary cursor-pointer">
+          <label htmlFor="sandbox-autorun" className="inline-flex items-center gap-1.5 text-[12px] text-secondary cursor-pointer">
             <input
+              id="sandbox-autorun"
+              name="sandboxAutoRun"
               type="checkbox"
               checked={autoRun}
               onChange={(e) => setAutoRun(e.target.checked)}
@@ -181,6 +187,8 @@ export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps
           </div>
 
           <textarea
+            id="sandbox-code-editor"
+            name="sandboxCode"
             aria-label={`Editor ${activeTab.toUpperCase()}`}
             rows={12}
             spellCheck={false}
@@ -204,6 +212,7 @@ export function MiniSandbox({ storageKey, onSendToSubmission }: MiniSandboxProps
 
           <div className="p-2.5 flex-1">
             <iframe
+              ref={iframeRef}
               key={runNonce}
               title="Mini Live Preview"
               sandbox="allow-scripts"

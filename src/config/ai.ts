@@ -13,6 +13,10 @@ export const COMPETENCY_KKM_MAP: Record<CompetencyWeight, 85 | 80 | 75> = {
 
 export const MAX_SUBMISSION_FILE_BYTES = 200 * 1024; // 200 KB per file teks
 export const MAX_SUBMISSION_TOTAL_CHARS = 120_000;
+export const MAX_INGESTION_TEXT_CHARS = 30_000;
+export const MAX_REVIEW_CODE_CHARS = 20_000;
+export const MAX_SOCRATIC_QUESTION_CHARS = 1_000;
+export const MAX_PERSONAL_NOTES_CHARS = 20_000;
 
 export const MAX_INGESTION_FILE_BYTES = 4.5 * 1024 * 1024; // 4.5 MB aman untuk inline payload Gemini
 export const MAX_INGESTION_FILE_MB = 4.5;

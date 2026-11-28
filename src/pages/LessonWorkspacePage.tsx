@@ -242,6 +242,8 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
                 type="button"
                 onClick={() => setSandboxOpen((prev) => !prev)}
                 aria-expanded={sandboxOpen}
+                aria-label={sandboxOpen ? 'Tutup Mini Sandbox' : 'Buka Mini Sandbox'}
+                title={sandboxOpen ? 'Tutup Mini Sandbox' : 'Buka Mini Sandbox'}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-[13px] font-semibold transition-colors ${
                   sandboxOpen
                     ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-300 dark:border-blue-800 text-accent-primary'
@@ -256,6 +258,8 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
                 type="button"
                 onClick={() => setMentorOpen((prev) => !prev)}
                 aria-expanded={mentorOpen}
+                aria-label={mentorOpen ? 'Tutup Socratic Mentor' : 'Buka Socratic Mentor'}
+                title={mentorOpen ? 'Tutup Socratic Mentor' : 'Buka Socratic Mentor'}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-[13px] font-semibold transition-colors ${
                   mentorOpen
                     ? 'bg-amber-50 dark:bg-amber-950/50 border-amber-300 dark:border-amber-900 text-state-warning'
