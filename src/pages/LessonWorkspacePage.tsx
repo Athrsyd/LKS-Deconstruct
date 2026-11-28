@@ -190,8 +190,8 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
     : null;
 
   return (
-    <div className="h-screen bg-canvas flex flex-col overflow-hidden">
-      <header className="h-14 shrink-0 bg-surface border-b border-default px-4 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-canvas flex flex-col">
+      <header className="sticky top-0 z-30 h-14 shrink-0 bg-surface border-b border-default px-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -278,7 +278,7 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
 
       <div className="flex-1 flex min-h-0 relative">
         {sidebarOpen && (
-          <aside className="hidden lg:block w-[280px] shrink-0 border-r border-default h-full">
+          <aside className="hidden lg:block w-[280px] shrink-0 border-r border-default lg:sticky lg:top-14 lg:h-[calc(100vh-3.5rem)]">
             <LessonStepper
               moduleData={moduleData}
               lessons={lessons}
@@ -310,7 +310,7 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-8">
+        <main className="flex-1 min-w-0 px-4 sm:px-8 py-8">
           <div className="max-w-[760px] mx-auto space-y-8">
             {mode === 'final' ? (
               <FinalChecklistView
@@ -492,7 +492,7 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
         </main>
 
         {mentorOpen && user && (
-          <div className="fixed inset-y-14 right-0 z-30 lg:static lg:inset-auto h-[calc(100vh-3.5rem)] lg:h-full">
+          <div className="fixed inset-y-14 right-0 z-30 lg:sticky lg:top-14 lg:inset-auto h-[calc(100vh-3.5rem)]">
             <SocraticDrawer
               isOpen={mentorOpen}
               userId={user.uid}

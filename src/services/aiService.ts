@@ -30,6 +30,8 @@ export type AiErrorKind =
   | 'auth'
   | 'permission'
   | 'quota'
+  | 'server_busy'
+  | 'timeout'
   | 'invalid_json'
   | 'invalid_request'
   | 'network'
@@ -117,13 +119,14 @@ export function normalizeAiError(error: unknown): AiServiceError {
   }
 
   const errObj = error as {
-    code?: string;
-    message?: string;
+    code?: string | number;
+    message?: unknown;
     customErrorData?: { status?: number };
   };
-  const rawMessage = errObj?.message || '';
-  const code = (errObj?.code || '').toLowerCase();
-  const status = errObj?.customErrorData?.status;
+  const rawMessage = typeof errObj?.message === 'string' ? errObj.message : String(errObj?.message ?? '');
+  const code = String(errObj?.code ?? '').toLowerCase();
+  const status =
+    errObj?.customErrorData?.status ?? (typeof errObj?.code === 'number' ? errObj.code : undefined);
   const lower = rawMessage.toLowerCase();
   const detail = extractServerDetail(rawMessage);
 
@@ -189,6 +192,23 @@ export function normalizeAiError(error: unknown): AiServiceError {
   }
 
   if (
+    status === 500 ||
+    status === 503 ||
+    lower.includes('[500') ||
+    lower.includes('[503') ||
+    lower.includes('high demand') ||
+    lower.includes('overloaded') ||
+    lower.includes('unavailable')
+  ) {
+    return new AiServiceError(
+      'server_busy',
+      `Server model AI sedang mengalami lonjakan trafik sementara (500/503). Tunggu beberapa detik lalu tekan Coba Lagi — input Anda tetap tersimpan.${
+        detail ? `\n\nDetail server: ${detail}` : ''
+      }`,
+    );
+  }
+
+  if (
     status === 400 ||
     lower.includes('[400') ||
     lower.includes('invalid_argument')
@@ -203,6 +223,17 @@ export function normalizeAiError(error: unknown): AiServiceError {
     return new AiServiceError(
       'blocked',
       'Respons AI diblokir oleh filter keamanan konten. Coba ringkas atau sesuaikan teks soal Anda.',
+    );
+  }
+
+  if (
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('aborted')
+  ) {
+    return new AiServiceError(
+      'timeout',
+      'Server AI tidak merespons hingga batas waktu tunggu (180 detik). Kemungkinan trafik server model AI sedang padat/antre atau koneksi melambat. Tunggu beberapa saat lalu tekan Coba Lagi — input Anda tetap tersimpan.',
     );
   }
 
@@ -223,19 +254,54 @@ export function normalizeAiError(error: unknown): AiServiceError {
   );
 }
 
-export async function deconstructModuleWithAI(
-  input: DeconstructInput,
+async function runDeconstructAttempt(
+  modelName: string,
+  parts: Array<string | Part>,
+  timeoutMs: number,
 ): Promise<DeconstructedModulePayload> {
-  const focusInfo = TARGET_FOCUS_LABELS[input.targetFocus];
-
   const model = getGenerativeModel(ai, {
-    model: AI_MODELS.DECONSTRUCTOR,
+    model: modelName,
     systemInstruction: DECONSTRUCTOR_SYSTEM_INSTRUCTION,
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: deconstructorResponseSchema,
     },
   });
+
+  try {
+    const result = await model.generateContent(parts, { timeout: timeoutMs });
+    const rawText = result.response.text();
+    const cleaned = stripMarkdownCodeFence(rawText);
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(cleaned);
+    } catch {
+      throw new AiServiceError(
+        'invalid_json',
+        'Format JSON dari AI tidak dapat diurai. Silakan tekan Coba Lagi tanpa perlu mengunggah ulang.',
+      );
+    }
+
+    const validated = deconstructedModuleSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      const firstIssue = validated.error.issues[0]?.message || 'Struktur silabus tidak sesuai.';
+      throw new AiServiceError(
+        'invalid_json',
+        `Output AI belum memenuhi struktur yang dibutuhkan (${firstIssue}). Tekan Coba Lagi.`,
+      );
+    }
+
+    return validated.data;
+  } catch (error) {
+    throw normalizeAiError(error);
+  }
+}
+
+export async function deconstructModuleWithAI(
+  input: DeconstructInput,
+): Promise<DeconstructedModulePayload> {
+  const focusInfo = TARGET_FOCUS_LABELS[input.targetFocus];
 
   const promptHeader = `Target fokus belajar pilihan pengguna: ${focusInfo.label} (${focusInfo.description}).
 Hasilkan JSON silabus micro-lessons (5 hingga 10 tahap berurutan) sesuai skema yang ditentukan.`;
@@ -275,32 +341,23 @@ Hasilkan JSON silabus micro-lessons (5 hingga 10 tahap berurutan) sesuai skema y
   }
 
   try {
-    const result = await model.generateContent(parts);
-    const rawText = result.response.text();
-    const cleaned = stripMarkdownCodeFence(rawText);
+    return await runDeconstructAttempt(AI_MODELS.DECONSTRUCTOR, parts, 65_000);
+  } catch (primaryError) {
+    const normalized = normalizeAiError(primaryError);
+    const shouldFallback =
+      (normalized.kind === 'timeout' ||
+        normalized.kind === 'server_busy' ||
+        normalized.kind === 'quota') &&
+      AI_MODELS.MENTOR !== AI_MODELS.DECONSTRUCTOR;
 
-    let parsedJson: unknown;
-    try {
-      parsedJson = JSON.parse(cleaned);
-    } catch {
-      throw new AiServiceError(
-        'invalid_json',
-        'Format JSON dari AI tidak dapat diurai. Silakan tekan Coba Lagi tanpa perlu mengunggah ulang.',
-      );
+    if (!shouldFallback) {
+      throw normalized;
     }
 
-    const validated = deconstructedModuleSchema.safeParse(parsedJson);
-    if (!validated.success) {
-      const firstIssue = validated.error.issues[0]?.message || 'Struktur silabus tidak sesuai.';
-      throw new AiServiceError(
-        'invalid_json',
-        `Output AI belum memenuhi struktur yang dibutuhkan (${firstIssue}). Tekan Coba Lagi.`,
-      );
-    }
-
-    return validated.data;
-  } catch (error) {
-    throw normalizeAiError(error);
+    console.warn(
+      `Model utama (${AI_MODELS.DECONSTRUCTOR}) ${normalized.kind}, mencoba fallback ke ${AI_MODELS.MENTOR}.`,
+    );
+    return await runDeconstructAttempt(AI_MODELS.MENTOR, parts, 90_000);
   }
 }
 

@@ -46,6 +46,31 @@ describe('aiService helpers', () => {
     expect(err.message).toContain('Coba Lagi');
   });
 
+  it('mengklasifikasikan error dengan code numerik (misal code: 500) tanpa TypeError', () => {
+    const err = normalizeAiError({
+      code: 500,
+      message: 'This model is currently experiencing high demand.',
+    });
+    expect(err.kind).toBe('server_busy');
+    expect(err.message).toContain('500/503');
+  });
+
+  it('mengklasifikasikan error 500/high demand dengan tepat', () => {
+    const err = normalizeAiError({
+      message:
+        'Error fetching: [500 Internal Server Error] This model is currently experiencing high demand.',
+      customErrorData: { status: 500 },
+    });
+    expect(err.kind).toBe('server_busy');
+    expect(err.message).toContain('Coba Lagi');
+  });
+
+  it('mengklasifikasikan error timeout dengan tepat', () => {
+    const err = normalizeAiError(new Error('Timeout has expired.'));
+    expect(err.kind).toBe('timeout');
+    expect(err.message).toContain('Coba Lagi');
+  });
+
   it('mengklasifikasikan error jaringan dengan tepat', () => {
     const err = normalizeAiError(new Error('Failed to fetch'));
     expect(err.kind).toBe('network');
