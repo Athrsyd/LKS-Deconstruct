@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant gameful (&:where(.gameful, .gameful *));
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --color-canvas: #FAFAFA;
+  --color-surface: #FFFFFF;
+  --color-muted: #F4F4F5;
+  --color-primary: #18181B;
+  --color-secondary: #52525B;
+  --color-default: #E4E4E7;
+  --color-accent-primary: #2563EB;
+  --color-state-success: #16A34A;
+  --color-state-warning: #D97706;
+  --color-state-danger: #DC2626;
+}
+
+:root.dark {
+  --color-canvas: #09090B;
+  --color-surface: #18181B;
+  --color-muted: #27272A;
+  --color-primary: #FAFAFA;
+  --color-secondary: #A1A1AA;
+  --color-default: #27272A;
+  color-scheme: dark;
+}
+
+:root.gameful {
+  --color-canvas: #F5F3FF;
+  --color-surface: #FFFFFF;
+  --color-muted: #EDE9FE;
+  --color-primary: #1E1B4B;
+  --color-secondary: #5B5482;
+  --color-default: #C4B5FD;
+  --color-accent-primary: #7C3AED;
+  --color-state-success: #059669;
+  --color-state-warning: #EA580C;
+  --color-state-danger: #E11D48;
+  color-scheme: light;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-primary);
+  }
+
+  :root.gameful body {
+    background-image: radial-gradient(#DDD6FE 1.25px, transparent 1.25px);
+    background-size: 20px 20px;
+  }
+
+  :root.gameful .rounded-xl {
+    box-shadow: 0 3px 0 #C4B5FD;
+  }
+
+  :root.gameful button:not(:disabled):active {
+    transform: translateY(1px);
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--font-mono);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}

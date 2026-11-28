@@ -1,0 +1,452 @@
+import { getGenerativeModel, type Part } from 'firebase/ai';
+import { ai } from '../config/firebase';
+import { AI_MODELS, TARGET_FOCUS_LABELS } from '../config/ai';
+import {
+  codeReviewResponseSchema,
+  codeReviewSchema,
+  deconstructedModuleSchema,
+  deconstructorResponseSchema,
+  submissionGradeResponseSchema,
+  submissionGradeSchema,
+  type DeconstructedModulePayload,
+} from '../schemas/moduleSchema';
+import type {
+  CodeReviewResult,
+  HintLevel,
+  LessonDoc,
+  SubmissionGradeResult,
+  SubmittedCodeFile,
+  TargetFocusOption,
+} from '../types/domain';
+
+export type AiErrorKind =
+  | 'auth'
+  | 'permission'
+  | 'quota'
+  | 'invalid_json'
+  | 'invalid_request'
+  | 'network'
+  | 'model_unavailable'
+  | 'blocked'
+  | 'unknown';
+
+export class AiServiceError extends Error {
+  readonly kind: AiErrorKind;
+
+  constructor(kind: AiErrorKind, message: string) {
+    super(message);
+    this.name = 'AiServiceError';
+    this.kind = kind;
+  }
+}
+
+export type DeconstructInput =
+  | {
+      sourceType: 'text';
+      text: string;
+      targetFocus: TargetFocusOption;
+    }
+  | {
+      sourceType: 'pdf' | 'image';
+      file: {
+        base64: string;
+        mimeType: string;
+        fileName: string;
+      };
+      additionalNotes?: string;
+      targetFocus: TargetFocusOption;
+    };
+
+const DECONSTRUCTOR_SYSTEM_INSTRUCTION = `Anda adalah instruktur pedagogis untuk lomba LKS Web Technologies kategori Client-Side (HTML, CSS, Vanilla JavaScript).
+Instruksi wajib:
+Pecah spesifikasi soal LKS menjadi 5-10 pelajaran berurutan (HTML -> CSS -> JS Core -> DOM/State -> Integrasi).
+Tentukan competencyWeight per pelajaran sesuai bobot kompetensinya:
+- "fundamental" (KKM 85): konsep inti krusial yang wajib dikuasai.
+- "important" (KKM 80): fitur atau logika penting.
+- "standard" (KKM 75): bagian pendukung/standar.
+Dilarang menyertakan blok kode jawaban lengkap atau solusi siap salin-tempel.
+Fokus pada konsep fundamental, nama properti/API resmi (untuk dirujuk ke MDN), skenario mini-challenge terisolasi yang dikerjakan di editor kode lokal, dan acceptance criteria yang dapat diuji manual di browser.
+Gunakan Bahasa Indonesia yang jelas, lugas, dan teknis.`;
+
+const MENTOR_SYSTEM_INSTRUCTION = `Anda adalah mentor coding metode Socratic untuk peserta lomba LKS Web Technologies (HTML, CSS, Vanilla JS).
+Aturan keras:
+- DILARANG memberikan solusi kode lengkap, fungsi jadi, atau blok kode siap salin.
+- Boleh menyebut nama properti CSS, method DOM/Web API resmi, atau pola alur berpikir secara singkat.
+- Jawab ringkas, tajam, suportif, dan dalam Bahasa Indonesia.`;
+
+export function stripMarkdownCodeFence(rawText: string): string {
+  const trimmed = rawText.trim();
+  if (trimmed.startsWith('```')) {
+    return trimmed
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '')
+      .trim();
+  }
+  return trimmed;
+}
+
+function extractServerDetail(rawMessage: string): string {
+  const bracketMatch = rawMessage.match(/\[\d{3}[^\]]*\]\s*(.*)$/s);
+  if (bracketMatch && bracketMatch[1]?.trim()) {
+    return bracketMatch[1].trim();
+  }
+  return rawMessage.trim();
+}
+
+export function normalizeAiError(error: unknown): AiServiceError {
+  if (error instanceof AiServiceError) {
+    return error;
+  }
+
+  const errObj = error as {
+    code?: string;
+    message?: string;
+    customErrorData?: { status?: number };
+  };
+  const rawMessage = errObj?.message || '';
+  const code = (errObj?.code || '').toLowerCase();
+  const status = errObj?.customErrorData?.status;
+  const lower = rawMessage.toLowerCase();
+  const detail = extractServerDetail(rawMessage);
+
+  if (
+    status === 401 ||
+    lower.includes('[401') ||
+    lower.includes('unauthorized') ||
+    lower.includes('unauthenticated') ||
+    lower.includes('app check') ||
+    lower.includes('appcheck')
+  ) {
+    return new AiServiceError(
+      'auth',
+      `Otorisasi Firebase AI Logic ditolak (401 Unauthorized).\nPeriksa 3 hal berikut di Firebase / Google Cloud Console:\n1. Firebase Console → AI Logic: pastikan sudah klik "Get started" dan memilih Gemini Developer API.\n2. Firebase Console → App Check: jika App Check di-enforce untuk Firebase AI Logic, isi VITE_RECAPTCHA_SITE_KEY (dan VITE_APPCHECK_DEBUG_TOKEN untuk localhost) di .env.local.\n3. Google Cloud Console → Credentials: pastikan API key tidak memblokir Firebase AI Logic API (firebasevertexai.googleapis.com).${
+        detail ? `\n\nDetail server: ${detail}` : ''
+      }`,
+    );
+  }
+
+  if (
+    status === 403 ||
+    code.includes('api-not-enabled') ||
+    lower.includes('[403') ||
+    lower.includes('service_disabled') ||
+    lower.includes('permission_denied') ||
+    lower.includes('api-not-enabled')
+  ) {
+    return new AiServiceError(
+      'permission',
+      `Akses API Firebase AI Logic ditolak (403). Pastikan Firebase AI Logic API sudah diaktifkan di Firebase Console dan API key mengizinkannya.${
+        detail ? `\n\nDetail server: ${detail}` : ''
+      }`,
+    );
+  }
+
+  if (
+    status === 429 ||
+    lower.includes('[429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit')
+  ) {
+    return new AiServiceError(
+      'quota',
+      `Kuota atau batas request AI sementara tercapai. Tunggu beberapa saat lalu tekan Coba Lagi — input Anda tidak dihapus.${
+        detail ? `\n\nDetail server: ${detail}` : ''
+      }`,
+    );
+  }
+
+  if (
+    status === 404 ||
+    lower.includes('[404') ||
+    lower.includes('is not found') ||
+    lower.includes('not supported for generatecontent')
+  ) {
+    return new AiServiceError(
+      'model_unavailable',
+      `Model AI (${AI_MODELS.DECONSTRUCTOR} / ${AI_MODELS.MENTOR}) tidak ditemukan atau belum didukung di endpoint ini. Anda bisa menyesuaikan VITE_AI_DECONSTRUCT_MODEL / VITE_AI_MENTOR_MODEL di .env.local.${
+        detail ? `\n\nDetail server: ${detail}` : ''
+      }`,
+    );
+  }
+
+  if (
+    status === 400 ||
+    lower.includes('[400') ||
+    lower.includes('invalid_argument')
+  ) {
+    return new AiServiceError(
+      'invalid_request',
+      `Permintaan ke AI tidak valid (400).${detail ? ` Detail server: ${detail}` : ''}`,
+    );
+  }
+
+  if (lower.includes('blocked') || lower.includes('safety')) {
+    return new AiServiceError(
+      'blocked',
+      'Respons AI diblokir oleh filter keamanan konten. Coba ringkas atau sesuaikan teks soal Anda.',
+    );
+  }
+
+  if (
+    lower.includes('network') ||
+    lower.includes('failed to fetch') ||
+    lower.includes('offline')
+  ) {
+    return new AiServiceError(
+      'network',
+      'Gagal menghubungi layanan AI karena koneksi terputus. Periksa jaringan Anda lalu tekan Coba Lagi.',
+    );
+  }
+
+  return new AiServiceError(
+    'unknown',
+    rawMessage || 'Terjadi kesalahan tak terduga saat memproses permintaan AI.',
+  );
+}
+
+export async function deconstructModuleWithAI(
+  input: DeconstructInput,
+): Promise<DeconstructedModulePayload> {
+  const focusInfo = TARGET_FOCUS_LABELS[input.targetFocus];
+
+  const model = getGenerativeModel(ai, {
+    model: AI_MODELS.DECONSTRUCTOR,
+    systemInstruction: DECONSTRUCTOR_SYSTEM_INSTRUCTION,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: deconstructorResponseSchema,
+    },
+  });
+
+  const promptHeader = `Target fokus belajar pilihan pengguna: ${focusInfo.label} (${focusInfo.description}).
+Hasilkan JSON silabus micro-lessons (5 hingga 10 tahap berurutan) sesuai skema yang ditentukan.`;
+
+  const parts: Array<string | Part> = [promptHeader];
+
+  if (input.sourceType === 'text') {
+    parts.push(`Berikut teks/spesifikasi soal LKS yang harus dipecah:\n\n${input.text.trim()}`);
+  } else {
+    parts.push({
+      type: 'inlineData',
+      inlineData: {
+        mimeType: input.file.mimeType,
+        data: input.file.base64,
+      },
+    });
+    parts.push(
+      `Analisis dokumen/mockup soal LKS pada lampiran (${input.file.fileName}).${
+        input.additionalNotes?.trim()
+          ? `\nCatatan tambahan dari pengguna: ${input.additionalNotes.trim()}`
+          : ''
+      }`,
+    );
+  }
+
+  try {
+    const result = await model.generateContent(parts);
+    const rawText = result.response.text();
+    const cleaned = stripMarkdownCodeFence(rawText);
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(cleaned);
+    } catch {
+      throw new AiServiceError(
+        'invalid_json',
+        'Format JSON dari AI tidak dapat diurai. Silakan tekan Coba Lagi tanpa perlu mengunggah ulang.',
+      );
+    }
+
+    const validated = deconstructedModuleSchema.safeParse(parsedJson);
+    if (!validated.success) {
+      const firstIssue = validated.error.issues[0]?.message || 'Struktur silabus tidak sesuai.';
+      throw new AiServiceError(
+        'invalid_json',
+        `Output AI belum memenuhi struktur yang dibutuhkan (${firstIssue}). Tekan Coba Lagi.`,
+      );
+    }
+
+    return validated.data;
+  } catch (error) {
+    throw normalizeAiError(error);
+  }
+}
+
+const HINT_LEVEL_INSTRUCTIONS: Record<HintLevel, string> = {
+  1: 'Level 1 (Konsep Fundamental): Jelaskan konsep inti dan properti/API relevan yang perlu dipahami saja. Jangan berikan langkah implementasi detail apalagi kode.',
+  2: 'Level 2 (Pseudocode / Alur Logika): Berikan urutan langkah logika (pseudocode berbahasa manusia dalam 3-5 poin singkat) tanpa menulis sintaks kode JS/CSS jadi.',
+  3: 'Level 3 (Clue Spesifik): Berikan petunjuk terarah mengenai struktur selector, event, atau edge case yang sering terlewat untuk menyelesaikan acceptance criteria, tetap TANPA blok kode jawaban lengkap.',
+};
+
+export async function generateSocraticHint(params: {
+  moduleTitle: string;
+  lesson: LessonDoc;
+  level: HintLevel;
+  userQuestion?: string;
+}): Promise<string> {
+  const model = getGenerativeModel(ai, {
+    model: AI_MODELS.MENTOR,
+    systemInstruction: MENTOR_SYSTEM_INSTRUCTION,
+  });
+
+  const criteriaList = params.lesson.acceptanceCriteria
+    .map((c, idx) => `${idx + 1}. [${c.checked ? 'Selesai' : 'Belum'}] ${c.label}`)
+    .join('\n');
+
+  const prompt = `Konteks Modul: ${params.moduleTitle}
+Lesson ${params.lesson.order} (${params.lesson.category}): ${params.lesson.title}
+Ringkasan Konsep: ${params.lesson.conceptOverview}
+Keyword Referensi: ${params.lesson.keyKeywords.join(', ')}
+Mini-Challenge: ${params.lesson.miniChallenge}
+Acceptance Criteria:
+${criteriaList}
+
+Permintaan Hint: ${HINT_LEVEL_INSTRUCTIONS[params.level]}
+${params.userQuestion?.trim() ? `Pertanyaan spesifik peserta: "${params.userQuestion.trim()}"` : ''}
+
+Berikan clue singkat (maksimal 120 kata) tanpa kode jawaban jadi.`;
+
+  try {
+    const result = await model.generateContent(prompt);
+    const text = result.response.text().trim();
+    if (!text) {
+      throw new AiServiceError('invalid_json', 'Mentor AI tidak mengembalikan petunjuk. Coba lagi.');
+    }
+    return text;
+  } catch (error) {
+    throw normalizeAiError(error);
+  }
+}
+
+export async function reviewUserCode(params: {
+  moduleTitle: string;
+  lesson: LessonDoc;
+  code: string;
+}): Promise<CodeReviewResult> {
+  const model = getGenerativeModel(ai, {
+    model: AI_MODELS.MENTOR,
+    systemInstruction: MENTOR_SYSTEM_INSTRUCTION,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: codeReviewResponseSchema,
+    },
+  });
+
+  const criteriaList = params.lesson.acceptanceCriteria
+    .map((c, idx) => `${idx + 1}. ${c.label}`)
+    .join('\n');
+
+  const prompt = `Evaluasi potongan kode peserta untuk:
+Modul: ${params.moduleTitle}
+Lesson ${params.lesson.order} (${params.lesson.category}): ${params.lesson.title}
+Mini-Challenge: ${params.lesson.miniChallenge}
+Acceptance Criteria:
+${criteriaList}
+
+Potongan kode peserta:
+\`\`\`
+${params.code.trim()}
+\`\`\`
+
+Berikan evaluasi Socratic terstruktur dalam JSON sesuai skema tanpa menulis ulang kode jawaban lengkap.`;
+
+  try {
+    const result = await model.generateContent(prompt);
+    const cleaned = stripMarkdownCodeFence(result.response.text());
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      throw new AiServiceError(
+        'invalid_json',
+        'Hasil review kode tidak terbaca sebagai JSON valid. Coba lagi.',
+      );
+    }
+
+    const validated = codeReviewSchema.safeParse(parsed);
+    if (!validated.success) {
+      throw new AiServiceError(
+        'invalid_json',
+        'Struktur feedback review kode belum lengkap. Silakan coba lagi.',
+      );
+    }
+
+    return validated.data;
+  } catch (error) {
+    throw normalizeAiError(error);
+  }
+}
+
+export async function gradeSubmissionWithAI(params: {
+  moduleTitle: string;
+  lesson: LessonDoc;
+  kkm: number;
+  files: SubmittedCodeFile[];
+}): Promise<SubmissionGradeResult> {
+  const model = getGenerativeModel(ai, {
+    model: AI_MODELS.MENTOR,
+    systemInstruction: `Anda adalah penilai objektif sekaligus mentor Socratic untuk lomba LKS Web Technologies (HTML, CSS, Vanilla JS).
+Tugas Anda: menilai kode HTML/CSS/JS yang dikumpulkan peserta terhadap Mini-Challenge dan setiap Acceptance Criterion lesson.
+Aturan penilaian:
+- Berikan nilai jujur (0-100) sesuai pemenuhan acceptance criteria, ketepatan logika, dan kebersihan struktur.
+- KKM tahap ini adalah ${params.kkm}/100.
+- DILARANG memberikan blok kode jawaban lengkap di ringkasan maupun improvements.`,
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: submissionGradeResponseSchema,
+    },
+  });
+
+  const criteriaList = params.lesson.acceptanceCriteria
+    .map((c, idx) => `${idx + 1}. ${c.label}`)
+    .join('\n');
+
+  const filesSection = params.files
+    .map(
+      (f) =>
+        `=== FILE: ${f.name} (${f.language.toUpperCase()}) ===\n\`\`\`${f.language}\n${f.content.trim()}\n\`\`\``,
+    )
+    .join('\n\n');
+
+  const prompt = `Nilai pengumpulan tugas peserta:
+Modul: ${params.moduleTitle}
+Lesson ${params.lesson.order} (${params.lesson.category}): ${params.lesson.title}
+KKM Kelulusan: ${params.kkm}/100
+Mini-Challenge: ${params.lesson.miniChallenge}
+Acceptance Criteria yang harus dipenuhi:
+${criteriaList}
+
+Berkas kode yang dikumpulkan peserta:
+${filesSection}
+
+Keluarkan hasil penilaian JSON sesuai skema.`;
+
+  try {
+    const result = await model.generateContent(prompt);
+    const cleaned = stripMarkdownCodeFence(result.response.text());
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(cleaned);
+    } catch {
+      throw new AiServiceError(
+        'invalid_json',
+        'Hasil penilaian AI tidak terbaca sebagai JSON valid. Silakan kirim ulang.',
+      );
+    }
+
+    const validated = submissionGradeSchema.safeParse(parsed);
+    if (!validated.success) {
+      throw new AiServiceError(
+        'invalid_json',
+        'Struktur hasil penilaian AI belum lengkap. Silakan coba lagi.',
+      );
+    }
+
+    return validated.data;
+  } catch (error) {
+    throw normalizeAiError(error);
+  }
+}

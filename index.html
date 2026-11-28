@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>LKS Deconstruct — Pedagogical Micro-Lesson Workspace</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('lks-deconstruct-theme');
+          var prefersDark =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (saved === 'gameful') {
+            document.documentElement.classList.add('gameful');
+          } else if (saved === 'dark' || (!saved && prefersDark)) {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-canvas text-primary antialiased selection:bg-blue-100 selection:text-zinc-900 dark:selection:bg-blue-900/50 dark:selection:text-zinc-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
