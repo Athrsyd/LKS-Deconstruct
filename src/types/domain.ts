@@ -2,7 +2,7 @@ import type { Timestamp } from 'firebase/firestore';
 
 export type TimestampLike = Timestamp | string | Date | null | undefined;
 
-export type SourceType = 'text' | 'pdf' | 'image';
+export type SourceType = 'text' | 'pdf' | 'docx' | 'image';
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 export type ModuleStatus = 'not_started' | 'in_progress' | 'mastered';
 export type LessonCategory = 'HTML' | 'CSS' | 'JS' | 'Integration';
@@ -40,9 +40,16 @@ export interface FinalChecklistItem {
   done: boolean;
 }
 
+export interface AiGeneratedCodeSnippet {
+  label: string;
+  language: 'html' | 'css' | 'js';
+  code: string;
+}
+
 export interface SavedHint {
   level: HintLevel;
   content: string;
+  generatedCode?: AiGeneratedCodeSnippet[];
   createdAt: string;
 }
 
@@ -115,4 +122,5 @@ export interface CodeReviewResult {
   strengths: string[];
   improvements: string[];
   guidingQuestion: string;
+  generatedCode: AiGeneratedCodeSnippet[];
 }

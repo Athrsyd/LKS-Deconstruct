@@ -492,7 +492,7 @@ export function LessonWorkspacePage({ mode }: LessonWorkspacePageProps) {
         </main>
 
         {mentorOpen && user && (
-          <div className="fixed inset-y-14 right-0 z-30 lg:sticky lg:top-14 lg:inset-auto h-[calc(100vh-3.5rem)]">
+          <div className="fixed inset-y-14 right-0 left-0 sm:left-auto z-30 lg:sticky lg:top-14 lg:inset-auto h-[calc(100vh-3.5rem)]">
             <SocraticDrawer
               isOpen={mentorOpen}
               userId={user.uid}

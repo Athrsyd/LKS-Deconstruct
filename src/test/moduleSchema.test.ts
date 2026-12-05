@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   codeReviewSchema,
   deconstructedModuleSchema,
+  socraticHintSchema,
   submissionGradeSchema,
 } from '../schemas/moduleSchema';
 
@@ -65,12 +66,39 @@ describe('deconstructedModuleSchema', () => {
     expect(result.success).toBe(false);
   });
 
+  it('memvalidasi struktur socraticHintSchema dengan source code AI', () => {
+    const validHint = socraticHintSchema.safeParse({
+      explanation: 'Gunakan event delegation pada elemen induk agar tombol dinamis tetap merespons.',
+      generatedCode: [
+        {
+          label: 'Event Delegation JS',
+          language: 'js',
+          code: "listEl.addEventListener('click', (e) => { /* ... */ });",
+        },
+      ],
+    });
+    expect(validHint.success).toBe(true);
+
+    const missingCode = socraticHintSchema.safeParse({
+      explanation: 'Penjelasan tanpa potongan kode apapun.',
+      generatedCode: [],
+    });
+    expect(missingCode.success).toBe(false);
+  });
+
   it('memvalidasi struktur codeReviewSchema', () => {
     const review = codeReviewSchema.safeParse({
       summary: 'Struktur event listener sudah baik namun state belum disinkronkan.',
       strengths: ['Menggunakan event delegation pada container'],
       improvements: ['Periksa kondisi batas saat array kosong'],
       guidingQuestion: 'Apa yang terjadi jika pengguna mengklik area kosong di luar item?',
+      generatedCode: [
+        {
+          label: 'Perbaikan Handler JS',
+          language: 'js',
+          code: 'if (!items.length) return;',
+        },
+      ],
     });
     expect(review.success).toBe(true);
   });

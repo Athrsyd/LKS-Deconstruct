@@ -20,12 +20,24 @@ export const MAX_PERSONAL_NOTES_CHARS = 20_000;
 
 export const MAX_INGESTION_FILE_BYTES = 4.5 * 1024 * 1024; // 4.5 MB aman untuk inline payload Gemini
 export const MAX_INGESTION_FILE_MB = 4.5;
+export const MAX_INGESTION_PHOTO_COUNT = 4;
+export const MAX_DOCX_EMBEDDED_IMAGES = 3;
+export const IMAGE_MAX_DIMENSION_PX = 1400;
+export const IMAGE_COMPRESSION_QUALITY = 0.82;
 
-export const SUPPORTED_INGESTION_MIME_TYPES = [
-  'application/pdf',
+export const DOCX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document' as const;
+
+export const SUPPORTED_IMAGE_MIME_TYPES = [
   'image/png',
   'image/jpeg',
   'image/webp',
+] as const;
+
+export const SUPPORTED_INGESTION_MIME_TYPES = [
+  'application/pdf',
+  DOCX_MIME_TYPE,
+  ...SUPPORTED_IMAGE_MIME_TYPES,
 ] as const;
 
 export const TARGET_FOCUS_LABELS: Record<TargetFocusOption, { label: string; description: string }> = {

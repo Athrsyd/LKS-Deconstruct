@@ -1,4 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -14,6 +22,35 @@ import { MAX_REVIEW_CODE_CHARS, MAX_SOCRATIC_QUESTION_CHARS } from '../../config
 import { generateSocraticHint, reviewUserCode } from '../../services/aiService';
 import { saveLessonHint } from '../../services/lessonService';
 import type { CodeReviewResult, HintLevel, LessonDoc } from '../../types/domain';
+import { AiCodeSnippets } from './AiCodeSnippets';
+
+export const MENTOR_DRAWER_DEFAULT_WIDTH = 420;
+export const MENTOR_DRAWER_MIN_WIDTH = 320;
+export const MENTOR_DRAWER_MAX_WIDTH = 760;
+const MENTOR_WIDTH_STORAGE_KEY = 'lks-mentor-drawer-width';
+
+export function clampMentorDrawerWidth(width: number, viewportWidth?: number): number {
+  const maxAllowed =
+    typeof viewportWidth === 'number' && viewportWidth > 0
+      ? Math.max(
+          MENTOR_DRAWER_MIN_WIDTH,
+          Math.min(MENTOR_DRAWER_MAX_WIDTH, viewportWidth - 32),
+        )
+      : MENTOR_DRAWER_MAX_WIDTH;
+  return Math.min(maxAllowed, Math.max(MENTOR_DRAWER_MIN_WIDTH, Math.round(width)));
+}
+
+function loadSavedDrawerWidth(): number {
+  if (typeof window === 'undefined') return MENTOR_DRAWER_DEFAULT_WIDTH;
+  try {
+    const raw = window.localStorage.getItem(MENTOR_WIDTH_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    if (!Number.isFinite(parsed)) return MENTOR_DRAWER_DEFAULT_WIDTH;
+    return clampMentorDrawerWidth(parsed, window.innerWidth);
+  } catch {
+    return MENTOR_DRAWER_DEFAULT_WIDTH;
+  }
+}
 
 interface SocraticDrawerProps {
   isOpen: boolean;
@@ -33,18 +70,18 @@ const HINT_TIERS: Array<{
 }> = [
   {
     level: 1,
-    title: 'Level 1 · Clue Konsep',
-    subtitle: 'Arah konsep fundamental & nama API/properti MDN',
+    title: 'Level 1 · Clue Konsep + Contoh Dasar',
+    subtitle: 'Arah konsep fundamental & snippet source code dasar AI',
   },
   {
     level: 2,
-    title: 'Level 2 · Clue Pseudocode',
-    subtitle: 'Urutan langkah logika tanpa sintaks kode jadi',
+    title: 'Level 2 · Alur Logika + Kerangka Kode',
+    subtitle: 'Urutan langkah logika & struktur kode versi AI',
   },
   {
     level: 3,
-    title: 'Level 3 · Clue Spesifik',
-    subtitle: 'Petunjuk titik rawan & edge case acceptance criteria',
+    title: 'Level 3 · Clue Spesifik + Kode Referensi',
+    subtitle: 'Edge case acceptance criteria & implementasi referensi AI',
   },
 ];
 
@@ -66,14 +103,96 @@ export function SocraticDrawer({
   const [reviewResult, setReviewResult] = useState<CodeReviewResult | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => loadSavedDrawerWidth());
+  const [isResizing, setIsResizing] = useState(false);
+  const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  useEffect(() => {
+    setHintError(null);
+    setReviewError(null);
+    setReviewResult(null);
+  }, [lesson?.id]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(MENTOR_WIDTH_STORAGE_KEY, String(drawerWidth));
+    } catch {
+      // Abaikan jika localStorage diblokir
+    }
+  }, [drawerWidth]);
+
+  useEffect(() => {
+    function handleWindowResize() {
+      setDrawerWidth((prev) => clampMentorDrawerWidth(prev, window.innerWidth));
+    }
+    window.addEventListener('resize', handleWindowResize);
+    return () => window.removeEventListener('resize', handleWindowResize);
+  }, []);
+
+  useEffect(() => {
+    if (!isResizing) return;
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+
+    function handlePointerMove(event: PointerEvent) {
+      const drag = dragStateRef.current;
+      if (!drag) return;
+      const deltaX = drag.startX - event.clientX;
+      setDrawerWidth(clampMentorDrawerWidth(drag.startWidth + deltaX, window.innerWidth));
+    }
+
+    function stopResizing() {
+      dragStateRef.current = null;
+      setIsResizing(false);
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', stopResizing);
+    window.addEventListener('pointercancel', stopResizing);
+
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', stopResizing);
+      window.removeEventListener('pointercancel', stopResizing);
+    };
+  }, [isResizing]);
+
   if (!isOpen) return null;
+
+  function handleResizePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    event.preventDefault();
+    dragStateRef.current = {
+      startX: event.clientX,
+      startWidth: drawerWidth,
+    };
+    setIsResizing(true);
+  }
+
+  function handleResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = 24;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setDrawerWidth((prev) => clampMentorDrawerWidth(prev + step, window.innerWidth));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setDrawerWidth((prev) => clampMentorDrawerWidth(prev - step, window.innerWidth));
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      setDrawerWidth(clampMentorDrawerWidth(MENTOR_DRAWER_DEFAULT_WIDTH, window.innerWidth));
+    }
+  }
 
   async function handleRequestHint(level: HintLevel) {
     if (!lesson) return;
     setHintError(null);
     setLoadingLevel(level);
     try {
-      const content = await generateSocraticHint({
+      const hint = await generateSocraticHint({
         moduleTitle,
         lesson,
         level,
@@ -85,7 +204,8 @@ export function SocraticDrawer({
         lessonId: lesson.id,
         existingHints: lesson.savedHints || [],
         level,
-        content,
+        content: hint.explanation,
+        generatedCode: hint.generatedCode,
       });
     } catch (err) {
       setHintError((err as Error)?.message || 'Gagal meminta clue dari Mentor AI.');
@@ -121,17 +241,43 @@ export function SocraticDrawer({
 
   return (
     <aside
-      className="w-full sm:w-[360px] shrink-0 bg-surface border-l border-default flex flex-col h-full"
+      style={{ '--mentor-width': `${drawerWidth}px` } as CSSProperties}
+      className="relative w-full sm:w-[var(--mentor-width)] shrink-0 bg-surface border-l border-default flex flex-col h-full"
       aria-label="Socratic Mentor Assistant"
     >
+      <div
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label="Sesuaikan lebar sidebar Socratic Mentor"
+        aria-valuemin={MENTOR_DRAWER_MIN_WIDTH}
+        aria-valuemax={MENTOR_DRAWER_MAX_WIDTH}
+        aria-valuenow={drawerWidth}
+        title="Geser kiri/kanan untuk ubah lebar panel (klik ganda untuk reset)"
+        onPointerDown={handleResizePointerDown}
+        onDoubleClick={() =>
+          setDrawerWidth(clampMentorDrawerWidth(MENTOR_DRAWER_DEFAULT_WIDTH, window.innerWidth))
+        }
+        onKeyDown={handleResizeKeyDown}
+        className="hidden sm:flex absolute inset-y-0 -left-1.5 w-3 cursor-col-resize items-center justify-center group z-20 select-none focus:outline-none"
+      >
+        <span
+          className={`w-1 h-12 rounded-full transition-colors ${
+            isResizing
+              ? 'bg-accent-primary'
+              : 'bg-zinc-300 dark:bg-zinc-700 group-hover:bg-accent-primary group-focus-visible:bg-accent-primary'
+          }`}
+        />
+      </div>
+
       <div className="px-4 py-3.5 border-b border-default flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-md bg-amber-50 border border-amber-200 text-state-warning flex items-center justify-center">
+          <div className="w-7 h-7 rounded-md bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-900 text-state-warning flex items-center justify-center">
             <Lightbulb className="w-4 h-4" />
           </div>
           <div>
             <h2 className="text-[14px] font-semibold text-primary">Socratic Mentor</h2>
-            <p className="font-mono text-[11px] text-secondary">Tanpa bocoran kode jadi</p>
+            <p className="font-mono text-[11px] text-secondary">Clue bertahap &amp; source code AI</p>
           </div>
         </div>
         <button
@@ -203,7 +349,7 @@ export function SocraticDrawer({
                 {hintError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-md border border-red-200 bg-red-50 text-state-danger text-[12px] flex items-start gap-2"
+                    className="p-3 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-state-danger text-[12px] flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span className="whitespace-pre-line">{hintError}</span>
@@ -251,8 +397,16 @@ export function SocraticDrawer({
                         </div>
 
                         {saved && (
-                          <div className="p-3 rounded-md bg-amber-50/70 border border-amber-200 text-[13px] leading-[20px] text-primary whitespace-pre-line">
-                            {saved.content}
+                          <div className="space-y-3">
+                            <div className="p-3 rounded-md bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 text-[13px] leading-[20px] text-primary whitespace-pre-line">
+                              {saved.content}
+                            </div>
+                            {saved.generatedCode && saved.generatedCode.length > 0 && (
+                              <AiCodeSnippets
+                                snippets={saved.generatedCode}
+                                title="Source Code Referensi AI"
+                              />
+                            )}
                           </div>
                         )}
                       </div>
@@ -284,12 +438,12 @@ export function SocraticDrawer({
                 <button
                   type="submit"
                   disabled={reviewing}
-                  className="w-full py-2 px-3.5 rounded-md bg-primary text-surface text-[13px] font-semibold hover:bg-zinc-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
+                  className="w-full py-2 px-3.5 rounded-md bg-primary text-surface text-[13px] font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 disabled:opacity-50 inline-flex items-center justify-center gap-2 transition-colors"
                 >
                   {reviewing ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Mengevaluasi Logika...</span>
+                      <span>Mengevaluasi &amp; Membuat Kode...</span>
                     </>
                   ) : (
                     <>
@@ -302,7 +456,7 @@ export function SocraticDrawer({
                 {reviewError && (
                   <div
                     role="alert"
-                    className="p-3 rounded-md border border-red-200 bg-red-50 text-state-danger text-[12px] flex items-start gap-2"
+                    className="p-3 rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-state-danger text-[12px] flex items-start gap-2"
                   >
                     <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                     <span className="whitespace-pre-line">{reviewError}</span>
@@ -310,7 +464,7 @@ export function SocraticDrawer({
                 )}
 
                 {reviewResult && (
-                  <div className="rounded-xl border border-default bg-canvas p-4 space-y-3">
+                  <div className="rounded-xl border border-default bg-canvas p-4 space-y-3.5">
                     <div className="space-y-1">
                       <p className="font-mono text-[11px] font-semibold text-secondary uppercase">
                         Ringkasan Evaluasi
@@ -348,7 +502,7 @@ export function SocraticDrawer({
                       </ul>
                     </div>
 
-                    <div className="p-3 rounded-md bg-amber-50 border border-amber-200 space-y-1">
+                    <div className="p-3 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 space-y-1">
                       <p className="font-mono text-[11px] font-semibold text-state-warning uppercase">
                         Pertanyaan Pemantik
                       </p>
@@ -356,6 +510,15 @@ export function SocraticDrawer({
                         {reviewResult.guidingQuestion}
                       </p>
                     </div>
+
+                    {reviewResult.generatedCode && reviewResult.generatedCode.length > 0 && (
+                      <div className="pt-1 border-t border-default">
+                        <AiCodeSnippets
+                          snippets={reviewResult.generatedCode}
+                          title="Source Code Rekomendasi AI"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </form>

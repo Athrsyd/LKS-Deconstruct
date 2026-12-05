@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MODERN_CODE_STANDARDS,
   normalizeAiError,
   stripMarkdownCodeFence,
   wrapUntrustedContent,
@@ -84,5 +85,12 @@ describe('aiService helpers', () => {
     expect(wrapped.startsWith('<UNTRUSTED_STUDENT_CODE>\n')).toBe(true);
     expect(wrapped.endsWith('\n</UNTRUSTED_STUDENT_CODE>')).toBe(true);
     expect(wrapped).toContain('[/UNTRUSTED_STUDENT_CODE]');
+  });
+
+  it('menegaskan standar kode modern dan melarang tag jarang dipakai seperti dialog/fieldset', () => {
+    expect(MODERN_CODE_STANDARDS).toContain('<dialog>');
+    expect(MODERN_CODE_STANDARDS).toContain('<fieldset>');
+    expect(MODERN_CODE_STANDARDS).toContain('Flexbox');
+    expect(MODERN_CODE_STANDARDS).toContain('const/let');
   });
 });

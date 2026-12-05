@@ -104,17 +104,64 @@ export const deconstructorResponseSchema = Schema.object({
   },
 });
 
+export const aiGeneratedCodeSnippetSchema = z.object({
+  label: z.string().trim().min(1),
+  language: z.enum(['html', 'css', 'js']),
+  code: z.string().trim().min(1),
+});
+
+const aiGeneratedCodeSnippetResponseSchema = Schema.object({
+  properties: {
+    label: Schema.string({
+      description:
+        'Label singkat file atau bagian kode, misal "index.html", "styles.css", atau "Event Listener JS".',
+    }),
+    language: Schema.enumString({
+      enum: ['html', 'css', 'js'],
+      description: 'Bahasa kode: html, css, atau js.',
+    }),
+    code: Schema.string({
+      description:
+        'Source code HTML/CSS/Vanilla JS modern yang praktis dan umum dipakai (gunakan <div> + class CSS untuk modal/grup form tanpa <dialog>/<fieldset>/<legend>, Flexbox/Grid, serta const/let ES6+ tanpa var atau inline onclick).',
+    }),
+  },
+});
+
+export const socraticHintSchema = z.object({
+  explanation: z.string().trim().min(10),
+  generatedCode: z.array(aiGeneratedCodeSnippetSchema).min(1).max(3),
+});
+
+export type SocraticHintPayload = z.infer<typeof socraticHintSchema>;
+
+export const socraticHintResponseSchema = Schema.object({
+  properties: {
+    explanation: Schema.string({
+      description:
+        'Penjelasan clue sesuai level yang diminta dalam Bahasa Indonesia yang jelas dan ringkas (maksimal 120 kata).',
+    }),
+    generatedCode: Schema.array({
+      description:
+        '1-3 blok source code versi AI (HTML/CSS/JS) sebagai referensi belajar sesuai konsep lesson dan pertanyaan peserta.',
+      minItems: 1,
+      maxItems: 3,
+      items: aiGeneratedCodeSnippetResponseSchema,
+    }),
+  },
+});
+
 export const codeReviewSchema = z.object({
   summary: z.string().trim().min(10),
   strengths: z.array(z.string().trim().min(3)).min(1).max(4),
   improvements: z.array(z.string().trim().min(3)).min(1).max(5),
   guidingQuestion: z.string().trim().min(5),
+  generatedCode: z.array(aiGeneratedCodeSnippetSchema).min(1).max(3),
 });
 
 export const codeReviewResponseSchema = Schema.object({
   properties: {
     summary: Schema.string({
-      description: 'Ringkasan singkat evaluasi kode peserta dalam 1-2 kalimat tanpa memberi kode jadi.',
+      description: 'Ringkasan singkat evaluasi kode peserta dalam 1-2 kalimat.',
     }),
     strengths: Schema.array({
       description: '1-3 hal yang sudah tepat pada kode peserta.',
@@ -124,13 +171,20 @@ export const codeReviewResponseSchema = Schema.object({
     }),
     improvements: Schema.array({
       description:
-        '1-4 poin perbaikan logika/struktur atau konsep yang perlu dicek ulang tanpa menulis solusi kode penuh.',
+        '1-4 poin perbaikan logika/struktur atau konsep yang perlu diperbaiki pada kode peserta.',
       items: Schema.string(),
       minItems: 1,
       maxItems: 5,
     }),
     guidingQuestion: Schema.string({
-      description: 'Satu pertanyaan Socratic untuk memancing peserta menemukan perbaikan sendiri.',
+      description: 'Satu pertanyaan pemantik untuk memperdalam pemahaman peserta.',
+    }),
+    generatedCode: Schema.array({
+      description:
+        '1-3 blok source code versi AI (HTML/CSS/JS) yang menunjukkan versi perbaikan atau referensi implementasi yang tepat.',
+      minItems: 1,
+      maxItems: 3,
+      items: aiGeneratedCodeSnippetResponseSchema,
     }),
   },
 });

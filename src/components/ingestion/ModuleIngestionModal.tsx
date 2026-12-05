@@ -1,25 +1,34 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   AlertCircle,
+  Camera,
   FileText,
   Image as ImageIcon,
   RefreshCw,
   Sparkles,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  DOCX_MIME_TYPE,
+  MAX_INGESTION_FILE_BYTES,
   MAX_INGESTION_FILE_MB,
+  MAX_INGESTION_PHOTO_COUNT,
   MAX_INGESTION_TEXT_CHARS,
   TARGET_FOCUS_LABELS,
 } from '../../config/ai';
 import { deconstructModuleWithAI } from '../../services/aiService';
 import { createDeconstructedModule } from '../../services/moduleService';
-import type { TargetFocusOption } from '../../types/domain';
+import type { SourceType, TargetFocusOption } from '../../types/domain';
+import { parseDocxFile } from '../../utils/docxHelpers';
 import {
   formatBytes,
+  prepareImagePayload,
   readFileAsBase64,
+  validateAttachmentImages,
   validateIngestionFile,
+  type EncodedFilePayload,
 } from '../../utils/fileHelpers';
 import { AiProcessingSkeleton } from './AiProcessingSkeleton';
 
@@ -32,6 +41,13 @@ interface ModuleIngestionModalProps {
 
 type IngestionTab = 'text' | 'file';
 
+interface AttachedPhotoItem {
+  id: string;
+  file: File;
+  mimeType: string;
+  previewUrl: string;
+}
+
 export function ModuleIngestionModal({
   isOpen,
   userId,
@@ -42,24 +58,41 @@ export function ModuleIngestionModal({
   const [rawText, setRawText] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [resolvedMimeType, setResolvedMimeType] = useState<string | null>(null);
+  const [attachedPhotos, setAttachedPhotos] = useState<AttachedPhotoItem[]>([]);
   const [additionalNotes, setAdditionalNotes] = useState('');
   const [targetFocus, setTargetFocus] = useState<TargetFocusOption>('fundamental_lengkap');
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [canRetry, setCanRetry] = useState(false);
 
+  const photosRef = useRef<AttachedPhotoItem[]>([]);
+  photosRef.current = attachedPhotos;
+
+  useEffect(() => {
+    return () => {
+      photosRef.current.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
+    };
+  }, []);
+
   if (!isOpen) return null;
+
+  function clearAttachedPhotos() {
+    setAttachedPhotos((prev) => {
+      prev.forEach((photo) => URL.revokeObjectURL(photo.previewUrl));
+      return [];
+    });
+  }
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
     setError(null);
     setCanRetry(false);
     const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
 
     const validation = validateIngestionFile(file);
     if (!validation.valid) {
       setError(validation.error);
-      event.target.value = '';
       return;
     }
 
@@ -67,39 +100,142 @@ export function ModuleIngestionModal({
     setResolvedMimeType(validation.mimeType);
   }
 
+  function handlePhotoAttachmentsChange(event: ChangeEvent<HTMLInputElement>) {
+    setError(null);
+    setCanRetry(false);
+    const files = event.target.files ? Array.from(event.target.files) : [];
+    event.target.value = '';
+    if (files.length === 0) return;
+
+    const validation = validateAttachmentImages(files, attachedPhotos.length);
+    if (!validation.valid) {
+      setError(validation.error);
+      return;
+    }
+
+    const nextItems: AttachedPhotoItem[] = validation.files.map(({ file, mimeType }) => ({
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      file,
+      mimeType,
+      previewUrl: URL.createObjectURL(file),
+    }));
+
+    setAttachedPhotos((prev) => [...prev, ...nextItems]);
+  }
+
+  function handleRemovePhoto(photoId: string) {
+    setAttachedPhotos((prev) => {
+      const target = prev.find((item) => item.id === photoId);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((item) => item.id !== photoId);
+    });
+  }
+
   async function processModule() {
     setError(null);
     setCanRetry(false);
 
     if (activeTab === 'text') {
-      if (rawText.trim().length < 30) {
-        setError('Masukkan teks spesifikasi soal LKS minimal 30 karakter agar AI dapat memecahnya.');
+      if (rawText.trim().length < 30 && attachedPhotos.length === 0) {
+        setError(
+          'Masukkan teks spesifikasi soal LKS minimal 30 karakter atau lampirkan minimal 1 foto soal/mockup.',
+        );
         return;
       }
-    } else {
-      if (!selectedFile || !resolvedMimeType) {
-        setError('Pilih file PDF atau gambar mockup soal LKS terlebih dahulu.');
-        return;
-      }
+    } else if (!selectedFile && attachedPhotos.length === 0) {
+      setError('Pilih file PDF, DOCX, atau lampirkan foto soal/mockup terlebih dahulu.');
+      return;
     }
 
     setIsProcessing(true);
     try {
-      let sourceType: 'text' | 'pdf' | 'image' = 'text';
+      const preparedPhotos: EncodedFilePayload[] = await Promise.all(
+        attachedPhotos.map((item) => prepareImagePayload(item.file, item.mimeType)),
+      );
+      const totalAttachmentBytes = preparedPhotos.reduce((sum, img) => sum + img.sizeBytes, 0);
+
+      const assertTotalPayloadLimit = (extraBytes: number, contextLabel: string) => {
+        const total = extraBytes + totalAttachmentBytes;
+        if (total > MAX_INGESTION_FILE_BYTES) {
+          throw new Error(
+            `Total ukuran ${contextLabel} (${formatBytes(total)}) melebihi batas aman ${MAX_INGESTION_FILE_MB} MB.`,
+          );
+        }
+      };
+
+      assertTotalPayloadLimit(0, 'lampiran foto');
+
+      let sourceType: SourceType = 'text';
       let aiPayload;
 
       if (activeTab === 'text') {
-        aiPayload = await deconstructModuleWithAI({
-          sourceType: 'text',
-          text: rawText,
-          targetFocus,
-        });
+        if (rawText.trim().length >= 30) {
+          sourceType = 'text';
+          aiPayload = await deconstructModuleWithAI({
+            sourceType: 'text',
+            text: rawText,
+            attachments: preparedPhotos,
+            targetFocus,
+          });
+        } else {
+          const [primaryPhoto, ...restPhotos] = preparedPhotos;
+          sourceType = 'image';
+          aiPayload = await deconstructModuleWithAI({
+            sourceType: 'image',
+            file: primaryPhoto,
+            attachments: restPhotos,
+            additionalNotes: rawText,
+            targetFocus,
+          });
+        }
       } else if (selectedFile && resolvedMimeType) {
-        sourceType = resolvedMimeType === 'application/pdf' ? 'pdf' : 'image';
-        const encoded = await readFileAsBase64(selectedFile, resolvedMimeType);
+        if (resolvedMimeType === DOCX_MIME_TYPE) {
+          sourceType = 'docx';
+          const parsedDocx = await parseDocxFile(selectedFile);
+          const embeddedBytes = parsedDocx.embeddedImages.reduce((sum, img) => sum + img.sizeBytes, 0);
+          assertTotalPayloadLimit(embeddedBytes, 'gambar pada DOCX dan lampiran foto');
+
+          aiPayload = await deconstructModuleWithAI({
+            sourceType: 'docx',
+            fileName: selectedFile.name,
+            extractedText: parsedDocx.text,
+            embeddedImages: parsedDocx.embeddedImages,
+            attachments: preparedPhotos,
+            additionalNotes,
+            targetFocus,
+          });
+        } else if (resolvedMimeType === 'application/pdf') {
+          sourceType = 'pdf';
+          const encoded = await readFileAsBase64(selectedFile, resolvedMimeType);
+          assertTotalPayloadLimit(encoded.sizeBytes, 'PDF dan lampiran foto');
+          aiPayload = await deconstructModuleWithAI({
+            sourceType: 'pdf',
+            file: encoded,
+            attachments: preparedPhotos,
+            additionalNotes,
+            targetFocus,
+          });
+        } else {
+          sourceType = 'image';
+          const encoded = await prepareImagePayload(selectedFile, resolvedMimeType);
+          assertTotalPayloadLimit(encoded.sizeBytes, 'gambar utama dan lampiran foto');
+          aiPayload = await deconstructModuleWithAI({
+            sourceType: 'image',
+            file: encoded,
+            attachments: preparedPhotos,
+            additionalNotes,
+            targetFocus,
+          });
+        }
+      } else if (preparedPhotos.length > 0) {
+        const [primaryPhoto, ...restPhotos] = preparedPhotos;
+        sourceType = 'image';
         aiPayload = await deconstructModuleWithAI({
-          sourceType,
-          file: encoded,
+          sourceType: 'image',
+          file: primaryPhoto,
+          attachments: restPhotos,
           additionalNotes,
           targetFocus,
         });
@@ -116,6 +252,7 @@ export function ModuleIngestionModal({
       setRawText('');
       setSelectedFile(null);
       setResolvedMimeType(null);
+      clearAttachedPhotos();
       setAdditionalNotes('');
       onCreated(moduleId);
     } catch (err) {
@@ -193,7 +330,7 @@ export function ModuleIngestionModal({
                   }`}
                 >
                   <Upload className="w-4 h-4" />
-                  <span>Upload PDF / Gambar Mockup</span>
+                  <span>Upload PDF / DOCX / Gambar</span>
                 </button>
               </div>
 
@@ -204,7 +341,7 @@ export function ModuleIngestionModal({
                   </label>
                   <textarea
                     id="lks-raw-text"
-                    rows={8}
+                    rows={7}
                     maxLength={MAX_INGESTION_TEXT_CHARS}
                     value={rawText}
                     onChange={(e) => setRawText(e.target.value)}
@@ -212,7 +349,7 @@ export function ModuleIngestionModal({
                     className="w-full px-3.5 py-2.5 rounded-md border border-default bg-surface text-[14px] leading-[22px] text-primary placeholder:text-zinc-400 focus:outline-none focus:border-accent-primary focus:ring-2 focus:ring-blue-100"
                   />
                   <div className="flex justify-between text-[12px] text-secondary font-mono">
-                    <span>Minimal 30 karakter</span>
+                    <span>Minimal 30 karakter (atau lampirkan foto di bawah)</span>
                     <span>
                       {rawText.trim().length}/{MAX_INGESTION_TEXT_CHARS.toLocaleString('id-ID')} karakter
                     </span>
@@ -222,14 +359,17 @@ export function ModuleIngestionModal({
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <label className="block text-[13px] font-medium text-primary">
-                      Unggah Dokumen Soal (PDF) atau Mockup UI (PNG/JPG/WebP)
+                      Unggah Dokumen Soal (PDF / DOCX) atau Mockup UI (PNG/JPG/WebP)
                     </label>
-                    <label htmlFor="ingestion-file-input" className="block border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 rounded-xl p-6 text-center bg-canvas cursor-pointer transition-colors">
+                    <label
+                      htmlFor="ingestion-file-input"
+                      className="block border border-dashed border-zinc-300 dark:border-zinc-700 hover:border-zinc-400 rounded-xl p-5 text-center bg-canvas cursor-pointer transition-colors"
+                    >
                       <input
                         id="ingestion-file-input"
                         name="ingestionFile"
                         type="file"
-                        accept=".pdf,application/pdf,image/png,image/jpeg,image/webp"
+                        accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg,image/webp"
                         onChange={handleFileChange}
                         className="sr-only"
                       />
@@ -238,10 +378,10 @@ export function ModuleIngestionModal({
                           <ImageIcon className="w-5 h-5" />
                         </div>
                         <p className="text-[14px] font-medium text-primary">
-                          Klik untuk memilih file PDF atau gambar mockup
+                          Klik untuk memilih file PDF, DOCX, atau gambar mockup
                         </p>
                         <p className="text-[12px] text-secondary font-mono">
-                          Maksimal {MAX_INGESTION_FILE_MB} MB · PDF, PNG, JPG, WebP
+                          Maksimal {MAX_INGESTION_FILE_MB} MB · PDF, DOCX, PNG, JPG, WebP
                         </p>
                       </div>
                     </label>
@@ -255,7 +395,8 @@ export function ModuleIngestionModal({
                               {selectedFile.name}
                             </p>
                             <p className="text-[11px] font-mono text-secondary">
-                              {formatBytes(selectedFile.size)} · {resolvedMimeType}
+                              {formatBytes(selectedFile.size)} ·{' '}
+                              {resolvedMimeType === DOCX_MIME_TYPE ? 'DOCX' : resolvedMimeType}
                             </p>
                           </div>
                         </div>
@@ -291,6 +432,72 @@ export function ModuleIngestionModal({
                   </div>
                 </div>
               )}
+
+              <div className="space-y-2.5 pt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-[13px] font-medium text-primary">
+                    Lampiran Foto / Screenshot Mockup (Opsional)
+                  </label>
+                  <span className="font-mono text-[11px] text-secondary">
+                    {attachedPhotos.length}/{MAX_INGESTION_PHOTO_COUNT} foto
+                  </span>
+                </div>
+
+                <label
+                  htmlFor="ingestion-photo-attachments"
+                  className={`flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-dashed border-zinc-300 dark:border-zinc-700 bg-canvas text-[13px] font-medium text-primary transition-colors ${
+                    attachedPhotos.length >= MAX_INGESTION_PHOTO_COUNT
+                      ? 'opacity-50 cursor-not-allowed'
+                      : 'hover:border-zinc-400 cursor-pointer'
+                  }`}
+                >
+                  <input
+                    id="ingestion-photo-attachments"
+                    name="photoAttachments"
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={attachedPhotos.length >= MAX_INGESTION_PHOTO_COUNT}
+                    onChange={handlePhotoAttachmentsChange}
+                    className="sr-only"
+                  />
+                  <Camera className="w-4 h-4 text-accent-primary shrink-0" />
+                  <span>
+                    Lampirkan Foto Soal / Mockup UI (PNG, JPG, WebP · maks{' '}
+                    {MAX_INGESTION_PHOTO_COUNT} foto)
+                  </span>
+                </label>
+
+                {attachedPhotos.length > 0 && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {attachedPhotos.map((photo) => (
+                      <div
+                        key={photo.id}
+                        className="relative group rounded-lg border border-default bg-muted overflow-hidden"
+                      >
+                        <img
+                          src={photo.previewUrl}
+                          alt={photo.file.name}
+                          className="w-full h-20 object-cover bg-canvas"
+                        />
+                        <div className="px-2 py-1 flex items-center justify-between gap-1 bg-surface border-t border-default">
+                          <span className="font-mono text-[10px] text-secondary truncate">
+                            {formatBytes(photo.file.size)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePhoto(photo.id)}
+                            className="p-0.5 text-secondary hover:text-state-danger"
+                            aria-label={`Hapus foto ${photo.file.name}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
               <div className="space-y-2">
                 <label htmlFor="target-focus" className="block text-[13px] font-medium text-primary">
@@ -345,7 +552,7 @@ export function ModuleIngestionModal({
                 </button>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-primary text-surface text-[13px] font-semibold hover:bg-zinc-800 transition-colors"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-primary text-surface text-[13px] font-semibold hover:bg-zinc-800 dark:hover:bg-zinc-200 transition-colors"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>Pecah Modul dengan AI</span>

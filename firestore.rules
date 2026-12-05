@@ -23,7 +23,7 @@ service cloud.firestore {
           && request.resource.data.title.size() <= 300
           && request.resource.data.rawSummary is string
           && request.resource.data.rawSummary.size() <= 5000
-          && request.resource.data.sourceType in ['text', 'pdf', 'image']
+          && request.resource.data.sourceType in ['text', 'pdf', 'docx', 'image']
           && request.resource.data.difficulty in ['Beginner', 'Intermediate', 'Advanced']
           && request.resource.data.totalLessons is int
           && request.resource.data.totalLessons >= 5

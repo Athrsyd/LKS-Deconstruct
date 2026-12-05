@@ -9,6 +9,7 @@ import {
 import { db } from '../config/firebase';
 import type {
   AcceptanceCriterion,
+  AiGeneratedCodeSnippet,
   HintLevel,
   LessonDoc,
   ModuleStatus,
@@ -154,11 +155,13 @@ export async function saveLessonHint(params: {
   existingHints: SavedHint[];
   level: HintLevel;
   content: string;
+  generatedCode?: AiGeneratedCodeSnippet[];
 }): Promise<SavedHint[]> {
-  const { userId, moduleId, lessonId, existingHints, level, content } = params;
+  const { userId, moduleId, lessonId, existingHints, level, content, generatedCode } = params;
   const newHint: SavedHint = {
     level,
     content,
+    ...(generatedCode && generatedCode.length > 0 ? { generatedCode } : {}),
     createdAt: new Date().toISOString(),
   };
 

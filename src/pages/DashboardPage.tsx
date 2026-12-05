@@ -116,7 +116,7 @@ export function DashboardPage() {
                 Belum Ada Modul Latihan
               </h2>
               <p className="text-[14px] leading-[22px] text-secondary">
-                Tempel teks soal LKS Client-Side atau unggah file PDF/gambar mockup. AI akan
+                Tempel teks soal LKS Client-Side atau unggah file PDF/DOCX/gambar mockup. AI akan
                 memecahnya menjadi rangkaian micro-lessons berurutan.
               </p>
             </div>
